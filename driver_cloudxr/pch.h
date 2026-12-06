@@ -42,6 +42,7 @@ using Microsoft::WRL::ComPtr;
 #include <filesystem>
 #include <fstream>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <shared_mutex>
 #include <sstream>

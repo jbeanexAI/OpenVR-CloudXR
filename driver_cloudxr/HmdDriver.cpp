@@ -24,6 +24,7 @@
 
 #include "ControllerDriver.h"
 #include "HandDriver.h"
+#include "HeadsetInput.h"
 #include "HmdDriver.h"
 #include "SharedMemory.h"
 #include "Tracing.h"
@@ -190,6 +191,9 @@ namespace {
                                                            : "Instance does not hand interaction profile");
             DriverLog(m_extensions.SupportsVisibilityMask ? "Instance supports visibility mask"
                                                           : "Instance does not support visibility mask");
+            DriverLog(m_extensions.IsEnabled(XR_NV_OPAQUE_DATA_CHANNEL_EXTENSION_NAME)
+                          ? "Instance supports opaque data channels"
+                          : "Instance does not support opaque data channels");
             {
                 XrViewConfigurationProperties properties = {XR_TYPE_VIEW_CONFIGURATION_PROPERTIES};
                 CHECK_XRCMD(xrGetViewConfigurationProperties(
@@ -251,6 +255,11 @@ namespace {
             }
 
             InitializeInputs();
+
+            if (m_extensions.IsEnabled(XR_NV_OPAQUE_DATA_CHANNEL_EXTENSION_NAME) &&
+                vr::VRSettings()->GetBool("driver_cloudxr", "enable_headset_input")) {
+                m_headsetInput = CreateHeadsetInputChannel(m_instance, m_system.Id);
+            }
 
             const vr::PropertyContainerHandle_t container =
                 vr::VRProperties()->TrackedDeviceToPropertyContainer(m_deviceIndex);
@@ -1136,8 +1145,13 @@ namespace {
                 syncInfo.countActiveActionSets = 1;
                 CHECK_XRCMD(xrSyncActions(m_session.Get(), &syncInfo));
 
+                std::optional<std::array<HeadsetControllerInput, 2>> headsetInput;
+                if (m_headsetInput) {
+                    headsetInput = m_headsetInput->GetInput();
+                }
                 for (uint32_t side = 0; side < 2; side++) {
-                    m_controllerDriver[side]->UpdateInputsState(m_frameState.predictedDisplayTime);
+                    m_controllerDriver[side]->UpdateInputsState(m_frameState.predictedDisplayTime,
+                                                                headsetInput ? &(*headsetInput)[side] : nullptr);
                     if (m_handDriver[side]) {
                         m_handDriver[side]->UpdateInputsState(m_frameState.predictedDisplayTime);
                     }
@@ -2135,6 +2149,7 @@ namespace {
         std::unique_ptr<IHandDriver> m_handDriver[2];
         bool m_isHandInControl[2] = {};
         XrTime m_handRoleChangeTime[2] = {};
+        std::unique_ptr<IHeadsetInputChannel> m_headsetInput;
 
         XrFrameState m_frameState = {XR_TYPE_FRAME_STATE};
         XrFovf m_cachedEyeFov[xr::StereoView::Count] = {};

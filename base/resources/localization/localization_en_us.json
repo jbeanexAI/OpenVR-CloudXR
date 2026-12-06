@@ -44,6 +44,8 @@
   "Setting_motion_controllers_personality": "Motion Controllers Personality",
   "Setting_motion_controllers_personality_Option0": "PlayStation VR2 Sense",
   "Setting_motion_controllers_personality_Option1": "Oculus Touch",
+  "Setting_enable_controller_skeleton": "Motion Controller Finger Tracking (From Touch Sensors)",
+  "Setting_enable_headset_input": "Grip Touch, Options/Create and Battery From the Headset App",
   "Setting_enable_hand_tracking": "Enable Hand Tracking",
   "Setting_enable_tap_palm": "Tap Palm of Hand For Dashboard",
   "Setting_horizontal_fov_tangent": "Horizontal FOV Tangent",

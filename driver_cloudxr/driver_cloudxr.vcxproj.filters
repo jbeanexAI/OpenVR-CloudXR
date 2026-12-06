@@ -51,6 +51,12 @@
     <ClInclude Include="openvr_internal.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="ControllerSkeleton.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="HeadsetInput.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="dllmain.cpp">
@@ -72,6 +78,12 @@
       <Filter>cJSON</Filter>
     </ClCompile>
     <ClCompile Include="HandDriver.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="ControllerSkeleton.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="HeadsetInput.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
   </ItemGroup>

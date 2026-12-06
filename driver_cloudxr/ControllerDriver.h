@@ -24,6 +24,8 @@
 
 namespace driver {
 
+    struct HeadsetControllerInput;
+
     struct IControllerDriver : public vr::ITrackedDeviceServerDriver {
         virtual ~IControllerDriver() = default;
         virtual std::vector<XrActionSuggestedBinding> CreateBindings(XrActionSet actionSet) = 0;
@@ -31,7 +33,8 @@ namespace driver {
         virtual void SendHapticEvent(const vr::VREvent_HapticVibration_t& data) = 0;
         virtual void ApplySettingsChanges() = 0;
         virtual void UpdateTrackingState(XrTime time, bool yieldToHand) = 0;
-        virtual void UpdateInputsState(XrTime time) = 0;
+        // headsetInput is null when the headset app sent no recent input.
+        virtual void UpdateInputsState(XrTime time, const HeadsetControllerInput* headsetInput) = 0;
         virtual bool IsTracked() const = 0;
         virtual void LeaveStandby() = 0;
         virtual const char* GetSerialNumber() const = 0;

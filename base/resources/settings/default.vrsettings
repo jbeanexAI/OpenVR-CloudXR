@@ -4,6 +4,8 @@
     "use_windows_key": 3,
     "keyboard_click_key": 0,
     "motion_controllers_personality": 0,
+    "enable_controller_skeleton": true,
+    "enable_headset_input": true,
     "enable_hand_tracking": false,
     "enable_tap_palm": false,
     "horizontal_fov_tangent": 1,

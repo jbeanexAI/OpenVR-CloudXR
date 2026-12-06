@@ -154,6 +154,18 @@
         "requires_restart": true
       },
       {
+        "name": "/settings/driver_cloudxr/enable_controller_skeleton",
+        "control": "toggle",
+        "label": "#{cloudxr}Setting_enable_controller_skeleton",
+        "requires_restart": true
+      },
+      {
+        "name": "/settings/driver_cloudxr/enable_headset_input",
+        "control": "toggle",
+        "label": "#{cloudxr}Setting_enable_headset_input",
+        "requires_restart": true
+      },
+      {
         "name": "/settings/driver_cloudxr/enable_hand_tracking",
         "requires_paths": {
           "/driver_cloudxr/hand_tracking_supported": true

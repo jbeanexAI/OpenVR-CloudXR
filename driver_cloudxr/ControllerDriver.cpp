@@ -23,6 +23,8 @@
 #include "pch.h"
 
 #include "ControllerDriver.h"
+#include "ControllerSkeleton.h"
+#include "HeadsetInput.h"
 #include "HmdDriver.h"
 #include "Tracing.h"
 #include "Utilities.h"
@@ -54,6 +56,9 @@ namespace {
         ComponentButton2,
         ComponentButton2Touch,
         ComponentMenu,
+        ComponentGripTouch,
+        ComponentCreateOptions,
+        ComponentSkeleton,
 
         ComponentHaptics,
 
@@ -77,10 +82,12 @@ namespace {
         const char* iconPathDeviceAlertLow[2];
         const char* triggerPath[2];
         const char* gripPath[2];
+        bool gripHasTouch;
         const char* thumbstickPath[2];
         const char* thumbrestPath[2];
         const char* button1Path[2];
         const char* button2Path[2];
+        const char* createOptionsPath[2];
         const char* menuPath[2];
     };
 
@@ -104,10 +111,12 @@ namespace {
             /* iconPathDeviceAlertLow */ {"{cloudxr}/icons/left_controller_status_ready_low.png" , "{cloudxr}/icons/right_controller_status_ready_low.png"},
             /* triggerPath */ {"/input/l2", "/input/r2"},
             /* gripPath */ {"/input/l1", "/input/r1"},
+            /* gripHasTouch */ true,
             /* thumbstickPath */ {"/input/left_stick", "/input/right_stick"},
             /* thumbrestPath */ {"/input/left_ps", "/input/right_ps"},
             /* button1Path */ {"/input/triangle", "/input/circle"},
             /* button2Path */ {"/input/square", "/input/cross"},
+            /* createOptionsPath */ {"/input/create", "/input/options"},
             /* menuPath */ "/input/left_ps",
         },
         // Oculus Touch
@@ -128,10 +137,12 @@ namespace {
             /* iconPathDeviceAlertLow */ {"{oculus}/icons/rifts_left_controller_ready_low.png" , "{oculus}/icons/rifts_right_controller_ready_low.png"},
             /* triggerPath */ {"/input/trigger", "/input/trigger"},
             /* gripPath */ {"/input/grip", "/input/grip"},
+            /* gripHasTouch */ false,
             /* thumbstickPath */ {"/input/joystick", "/input/joystick"},
             /* thumbrestPath */ {"/input/thumbrest", "/input/thumbrest"},
             /* button1Path */ {"/input/y", "/input/b"},
             /* button2Path */ {"/input/x", "/input/a"},
+            /* createOptionsPath */ {nullptr, nullptr},
             /* menuPath */ "/input/system",
         },
     };
@@ -143,7 +154,8 @@ namespace {
                          xr::SessionHandle& session,
                          xr::SpaceHandle& referenceSpace,
                          vr::ETrackedControllerRole role)
-            : m_role(role), m_instance(instance), m_session(session), m_referenceSpace(referenceSpace) {
+            : m_role(role), m_instance(instance), m_session(session), m_referenceSpace(referenceSpace),
+              m_skeleton(role == vr::TrackedControllerRole_LeftHand) {
             TraceLocalActivity(local);
             TraceLoggingWriteStart(local,
                                    "ControllerDriver_Ctor",
@@ -327,6 +339,10 @@ namespace {
                 container, vr::Prop_Axis3Type_Int32, vr::EVRControllerAxisType::k_eControllerAxis_Trigger);
             vr::VRDriverInput()->CreateBooleanComponent(
                 container, getPath(personality.gripPath, "/click").c_str(), &m_components[ComponentGripClick]);
+            if (personality.gripHasTouch) {
+                vr::VRDriverInput()->CreateBooleanComponent(
+                    container, getPath(personality.gripPath, "/touch").c_str(), &m_components[ComponentGripTouch]);
+            }
 
             vr::VRDriverInput()->CreateScalarComponent(container,
                                                        getPath(personality.thumbstickPath, "/x").c_str(),
@@ -361,6 +377,21 @@ namespace {
             if (isLeft) {
                 vr::VRDriverInput()->CreateBooleanComponent(
                     container, getPath(personality.menuPath, "/click").c_str(), &m_components[ComponentMenu]);
+            }
+            if (personality.createOptionsPath[isLeft ? 0 : 1]) {
+                vr::VRDriverInput()->CreateBooleanComponent(container,
+                                                            getPath(personality.createOptionsPath, "/click").c_str(),
+                                                            &m_components[ComponentCreateOptions]);
+            }
+            if (vr::VRSettings()->GetBool("driver_cloudxr", "enable_controller_skeleton")) {
+                vr::VRDriverInput()->CreateSkeletonComponent(container,
+                                                             isLeft ? "/input/skeleton/left" : "/input/skeleton/right",
+                                                             isLeft ? "/skeleton/hand/left" : "/skeleton/hand/right",
+                                                             "/pose/raw",
+                                                             vr::VRSkeletalTracking_Partial,
+                                                             nullptr,
+                                                             0,
+                                                             &m_components[ComponentSkeleton]);
             }
             vr::VRDriverInput()->CreateHapticComponent(container, "/output/haptic", &m_components[ComponentHaptics]);
 
@@ -664,7 +695,7 @@ namespace {
                 local, "ControllerDriver_UpdateTrackingState", TLArg(pose.poseTimeOffset, "PoseTimeOffset"));
         }
 
-        void UpdateInputsState(XrTime time) {
+        void UpdateInputsState(XrTime time, const HeadsetControllerInput* headsetInput) override {
             TraceLocalActivity(local);
             const bool isLeft = m_role == vr::TrackedControllerRole_LeftHand;
             TraceLoggingWriteStart(local,
@@ -691,6 +722,7 @@ namespace {
                     if (index == ComponentThumbstickClick) {
                         thumbstickClickState = value;
                     }
+                    return value;
                 };
                 const auto updateAnalog = [&](Component index) {
                     XrActionStateGetInfo info = {XR_TYPE_ACTION_STATE_GET_INFO};
@@ -701,20 +733,21 @@ namespace {
                                             "ControllerDriver_UpdateInputs_UpdateScalarComponent",
                                             TLArg(!!state.isActive, "IsActive"),
                                             TLArg(state.currentState, "State"));
-                    vr::VRDriverInput()->UpdateScalarComponent(
-                        m_components[index], m_isYieldingToHand ? 0.f : state.currentState, 0.0);
+                    const float value = m_isYieldingToHand ? 0.f : state.currentState;
+                    vr::VRDriverInput()->UpdateScalarComponent(m_components[index], value, 0.0);
+                    return value;
                 };
 
-                updateAnalog(ComponentTrigger);
+                const float triggerValue = updateAnalog(ComponentTrigger);
                 updateButton(ComponentTriggerClick);
-                updateButton(ComponentTriggerTouch);
-                updateAnalog(ComponentGrip);
-                updateButton(ComponentGripClick);
+                const bool triggerTouch = updateButton(ComponentTriggerTouch);
+                const float gripValue = updateAnalog(ComponentGrip);
+                const bool gripClick = updateButton(ComponentGripClick);
                 updateAnalog(ComponentThumbstickX);
                 updateAnalog(ComponentThumbstickY);
                 updateButton(ComponentThumbstickClick);
-                updateButton(ComponentThumbstickTouch);
-                updateButton(ComponentThumbrestTouch);
+                const bool thumbstickTouch = updateButton(ComponentThumbstickTouch);
+                const bool thumbrestTouch = updateButton(ComponentThumbrestTouch);
                 if (isLeft) {
                     // TODO: CloudXR does not seem to send the action for /input/menu.
                     // Instead, we use L3+R3.
@@ -745,10 +778,53 @@ namespace {
                                                                     !m_isYieldingToHand,
                                                                 0.0);
                 }
-                updateButton(ComponentButton1);
-                updateButton(ComponentButton1Touch);
-                updateButton(ComponentButton2);
-                updateButton(ComponentButton2Touch);
+                const bool button1 = updateButton(ComponentButton1);
+                const bool button1Touch = updateButton(ComponentButton1Touch);
+                const bool button2 = updateButton(ComponentButton2);
+                const bool button2Touch = updateButton(ComponentButton2Touch);
+
+                // Inputs that CloudXR does not stream, from the headset app.
+                const bool hasHeadsetInput = headsetInput && headsetInput->isConnected && !m_isYieldingToHand;
+                const bool gripTouch = gripClick || (hasHeadsetInput && headsetInput->isGripTouched);
+                const bool createOptionsClick = hasHeadsetInput && headsetInput->isMenuPressed;
+                TraceLoggingWriteTagged(local,
+                                        "ControllerDriver_UpdateInputs_HeadsetInput",
+                                        TLArg(hasHeadsetInput, "HasHeadsetInput"),
+                                        TLArg(gripTouch, "GripTouch"),
+                                        TLArg(createOptionsClick, "CreateOptionsClick"));
+                if (m_components[ComponentGripTouch]) {
+                    vr::VRDriverInput()->UpdateBooleanComponent(m_components[ComponentGripTouch], gripTouch, 0.0);
+                }
+                if (m_components[ComponentCreateOptions]) {
+                    vr::VRDriverInput()->UpdateBooleanComponent(
+                        m_components[ComponentCreateOptions], createOptionsClick, 0.0);
+                }
+                if (headsetInput && headsetInput->isConnected && headsetInput->batteryLevel) {
+                    UpdateBatteryStatus(*headsetInput->batteryLevel, headsetInput->isCharging);
+                }
+
+                if (m_components[ComponentSkeleton]) {
+                    InferredHandSkeleton::Inputs inputs;
+                    inputs.thumbTouch = thumbstickTouch || thumbrestTouch || button1Touch || button2Touch ||
+                                        thumbstickClickState || button1 || button2 || createOptionsClick;
+                    inputs.triggerTouch = triggerTouch;
+                    inputs.triggerValue = triggerValue;
+                    inputs.gripTouch = gripTouch;
+                    inputs.gripValue = gripValue;
+                    m_skeleton.Update(inputs);
+
+                    vr::VRBoneTransform_t transforms[InferredHandSkeleton::BoneCount];
+                    m_skeleton.GetBoneTransforms(true, transforms);
+                    vr::VRDriverInput()->UpdateSkeletonComponent(m_components[ComponentSkeleton],
+                                                                 vr::VRSkeletalMotionRange_WithController,
+                                                                 transforms,
+                                                                 InferredHandSkeleton::BoneCount);
+                    m_skeleton.GetBoneTransforms(false, transforms);
+                    vr::VRDriverInput()->UpdateSkeletonComponent(m_components[ComponentSkeleton],
+                                                                 vr::VRSkeletalMotionRange_WithoutController,
+                                                                 transforms,
+                                                                 InferredHandSkeleton::BoneCount);
+                }
             }
 
             TraceLoggingWriteStop(local, "ControllerDriver_UpdateInputsState");
@@ -767,10 +843,26 @@ namespace {
         }
 
       private:
+        void UpdateBatteryStatus(float level, bool isCharging) {
+            // Each property write notifies SteamVR and the applications, so only write changes.
+            if (level == m_reportedBatteryLevel && isCharging == m_reportedIsCharging) {
+                return;
+            }
+
+            const vr::PropertyContainerHandle_t container =
+                vr::VRProperties()->TrackedDeviceToPropertyContainer(m_deviceIndex);
+            vr::VRProperties()->SetBoolProperty(container, vr::Prop_DeviceProvidesBatteryStatus_Bool, true);
+            vr::VRProperties()->SetFloatProperty(container, vr::Prop_DeviceBatteryPercentage_Float, level);
+            vr::VRProperties()->SetBoolProperty(container, vr::Prop_DeviceIsCharging_Bool, isCharging);
+            m_reportedBatteryLevel = level;
+            m_reportedIsCharging = isCharging;
+        }
+
         const vr::ETrackedControllerRole m_role;
         xr::InstanceHandle& m_instance;
         xr::SessionHandle& m_session;
         xr::SpaceHandle& m_referenceSpace;
+        InferredHandSkeleton m_skeleton;
 
         vr::TrackedDeviceIndex_t m_deviceIndex = vr::k_unTrackedDeviceIndexInvalid;
         vr::VRInputComponentHandle_t m_components[ComponentCount] = {};
@@ -790,6 +882,9 @@ namespace {
         bool m_useSystemButton = true;
         bool m_isTracked = false;
         bool m_isYieldingToHand = false;
+
+        std::optional<float> m_reportedBatteryLevel;
+        bool m_reportedIsCharging = false;
     };
 } // namespace
 
